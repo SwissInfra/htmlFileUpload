@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <title>Compact Scrollable Upload</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --primary: #3899ec;
+      --danger: #ff4d4f;
+      --bg: #f8f9fa;
+      --border: #e2e2e2;
+      --radius: 6px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      height: 100vh;
+      /* Platzsparendes Layout: Ablagefläche links, Liste der Dokumente rechts
+         daneben (statt untereinander). Bei sehr schmalen Elementen (siehe
+         @media weiter unten) wieder untereinander. */
+      display: flex;
+      flex-direction: row;
+      overflow: hidden; /* Scrollen passiert nur in der Liste */
+    }
+    /* --- Linker Bereich: Dropzone (feste Breite, volle Höhe) --- */
+    .header-area {
+      flex: 0 0 40%;
+      max-width: 220px;
+      min-width: 140px;
+      padding: 8px;
+      background: #fff;
+      border-right: 1px solid var(--border);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+    }
+    .drop-zone {
+      flex-grow: 1;
+      border: 1px dashed #ccc;
+      border-radius: var(--radius);
+      padding: 8px;
+      transition: all 0.2s;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .drop-zone:hover, .drop-zone.drag-active {
+      border-color: var(--primary);
+      background: #eef7ff;
+    }
+    /* Verstecktes Input */
+    #fileInput { display: none; }
+    /* Button Style */
+    .btn-add {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-add.loading { background: #ccc; cursor: wait; }
+    .hint-text {
+      font-size: 11px;
+      color: #666;
+      margin: 0;
+    }
+    /* --- Rechter Bereich: Liste (Scrollbar) --- */
+    .list-area {
+      flex: 1 1 auto;
+      min-width: 0; /* erlaubt das Kürzen langer Dateinamen (ellipsis) */
+      overflow-y: auto;
+      padding: 8px 10px;
+      scrollbar-width: thin;
+      scrollbar-color: #ccc transparent;
+    }
+    .list-area::-webkit-scrollbar { width: 6px; }
+    .list-area::-webkit-scrollbar-thumb { background-color: #ccc; border-radius: 10px; }
+    .file-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .file-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 6px 8px;
+      margin-bottom: 5px;
+      font-size: 11px;
+      animation: slideIn 0.2s ease;
+    }
+    .file-item.existing {
+      background: #f6faf6;
+      border-color: #cfe8cf;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-5px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .file-name {
+      font-weight: 500;
+      color: #333;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      /* Nutzt die verfügbare Breite der rechten Spalte statt fix 140px */
+      flex: 1 1 auto;
+      min-width: 0;
+      margin-right: 8px;
+    }
+    .file-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .file-size { color: #888; font-size: 10px; }
+    .badge-existing {
+      color: #2f8132;
+      font-size: 10px;
+      background: #e6f4e6;
+      border-radius: 3px;
+      padding: 1px 5px;
+      white-space: nowrap;
+    }
+    .btn-delete {
+      background: transparent;
+      border: none;
+      color: #999;
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 3px;
+      transition: color 0.2s, background 0.2s;
+    }
+    .btn-delete:hover {
+      color: var(--danger);
+      background: #fff0f0;
+    }
+    /* Status & Fehleranzeige */
+    .status-bar {
+      font-size: 9px;
+      color: #28a745;
+      height: 12px;
+      margin-top: 4px;
+      opacity: 0;
+      transition: opacity 0.5s;
+    }
+    .status-bar.error {
+      color: var(--danger);
+      opacity: 1;
+    }
+    /* Sehr schmales HTML-Element (z.B. Mobile-Ansicht in Wix): wieder
+       untereinander, sonst bleibt für die Dateinamen kaum Platz. */
+    @media (max-width: 360px) {
+      body { flex-direction: column; }
+      .header-area {
+        flex: 0 0 auto;
+        max-width: none;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+      .drop-zone { flex-direction: row; gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header-area">
+    <div class="drop-zone" id="dropZone">
+      <span class="hint-text">PDF hier ablegen (max. 15 MB)</span>
+      <label for="fileInput" id="addBtn" class="btn-add">PDF +</label>
+      <!-- Nur PDF-Dateien im Dialog zulassen -->
+      <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple />
+    </div>
+    <div id="syncStatus" class="status-bar">Gespeichert ✓</div>
+  </div>
+  <div class="list-area">
+    <ul id="fileList" class="file-list"></ul>
+  </div>
+  <script>
+    // --- Limits & Konfiguration ---
+    const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15 MB
+    // --- State ---
+    let filesData = [];       // neu hinzugefügte Dateien dieser Session (mit Base64-Payload, noch nicht hochgeladen)
+    let existingFiles = [];   // bereits auf dem Server gespeicherte Dokumente (aus einem geladenen Entwurf, nur Metadaten)
+    // --- Elements ---
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileListEl = document.getElementById('fileList');
+    const addBtn = document.getElementById('addBtn');
+    const syncStatus = document.getElementById('syncStatus');
+    // --- Drag & Drop Events ---
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-active');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('drag-active');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-active');
+      if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+    });
+    // --- Click Event ---
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handleFiles(e.target.files);
+      fileInput.value = '';
+    });
+    // --- Nachrichten von Wix (z.B. beim Öffnen eines gespeicherten Entwurfs) ---
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (!data || !data.action) return;
+
+      if (data.action === 'loadExistingFiles' && Array.isArray(data.files)) {
+        // Ersetzt (nicht ergänzt) die Liste bereits hochgeladener Dokumente,
+        // damit ein wiederholtes Laden (z.B. erneutes onReady) nichts dupliziert.
+        existingFiles = data.files
+          .filter(f => f && f.id)
+          .map(f => ({ id: f.id, name: f.name || 'Dokument.pdf' }));
+        updateUI();
+      }
+    });
+    // --- Validation Helper ---
+    function isPdf(file) {
+      return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    }
+    function showFeedback(text, isError = false) {
+      syncStatus.textContent = text;
+      syncStatus.classList.toggle('error', isError);
+      syncStatus.style.opacity = '1';
+      setTimeout(() => {
+        syncStatus.style.opacity = '0';
+        setTimeout(() => syncStatus.classList.remove('error'), 500);
+      }, 2500);
+    }
+    // --- Core Logic ---
+    async function handleFiles(newFiles) {
+      setLoading(true);
+      const raw = Array.from(newFiles);
+      // 1. Validierung: Nur PDF und max. 5MB
+      const validFiles = [];
+      let rejectedCount = 0;
+      for (const file of raw) {
+        if (!isPdf(file)) {
+          rejectedCount++;
+          continue;
+        }
+        if (file.size > MAX_FILE_SIZE) {
+          rejectedCount++;
+          continue;
+        }
+        validFiles.push(file);
+      }
+      if (rejectedCount > 0) {
+        showFeedback(`${rejectedCount} Datei(en) übersprungen (nur PDF <= 5MB)`, true);
+      }
+      if (validFiles.length === 0) {
+        setLoading(false);
+        return;
+      }
+      try {
+        // Parallel conversion
+        const processed = await Promise.all(validFiles.map(async (f) => {
+          const b64 = await toBase64(f);
+          return { name: f.name, size: f.size, type: f.type || 'application/pdf', payload: b64 };
+        }));
+        // Filter duplicates based on name+size
+        const unique = processed.filter(n =>
+          !filesData.some(existing => existing.name === n.name && existing.size === n.size)
+        );
+        filesData = [...filesData, ...unique];
+
+        updateUI();
+        syncWithWix();
+      } catch (err) {
+        console.error("Fehler beim Verarbeiten der Dateien:", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    function removeFile(index) {
+      filesData.splice(index, 1);
+      updateUI();
+      syncWithWix();
+    }
+    // Entfernt ein bereits auf dem Server gespeichertes Dokument. Das eigentliche
+    // Löschen (DB + Datei) übernimmt Wix (siehe deleteExistingFile-Nachricht),
+    // hier wird die Datei nur lokal aus der Liste entfernt.
+    function removeExistingFile(id) {
+      window.parent.postMessage({ action: "deleteExistingFile", id }, "*");
+      existingFiles = existingFiles.filter(f => f.id !== id);
+      updateUI();
+      showFeedback('Dokument gelöscht', false);
+    }
+    function updateUI() {
+      fileListEl.innerHTML = '';
+
+      // 1. Bereits hochgeladene Dokumente (z.B. aus einem geladenen Entwurf)
+      existingFiles.forEach((file) => {
+        const li = document.createElement('li');
+        li.className = 'file-item existing';
+        li.innerHTML = `
+          <span class="file-name" title="${file.name}">${file.name}</span>
+          <div class="file-meta">
+            <span class="badge-existing">bereits hochgeladen</span>
+            <button class="btn-delete" onclick="removeExistingFile('${file.id}')" title="Löschen">✕</button>
+          </div>
+        `;
+        fileListEl.appendChild(li);
+      });
+
+      // 2. Neu hinzugefügte, noch nicht hochgeladene Dateien
+      filesData.forEach((file, idx) => {
+        const li = document.createElement('li');
+        li.className = 'file-item';
+
+        let size = (file.size / 1024).toFixed(0) + ' KB';
+        if (file.size > 1024 * 1024) size = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
+        li.innerHTML = `
+          <span class="file-name" title="${file.name}">${file.name}</span>
+          <div class="file-meta">
+            <span class="file-size">${size}</span>
+            <button class="btn-delete" onclick="removeFile(${idx})" title="Löschen">✕</button>
+          </div>
+        `;
+        fileListEl.appendChild(li);
+      });
+    }
+    function syncWithWix() {
+      window.parent.postMessage({ action: "updateFiles", files: filesData }, "*");
+      showFeedback('Gespeichert ✓', false);
+    }
+    function toBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.readAsDataURL(file);
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+      });
+    }
+    function setLoading(state) {
+      if (state) {
+        addBtn.textContent = '...';
+        addBtn.classList.add('loading');
+        dropZone.style.pointerEvents = 'none';
+      } else {
+        addBtn.textContent = 'PDF +';
+        addBtn.classList.remove('loading');
+        dropZone.style.pointerEvents = 'auto';
+      }
+    }
+  </script>
+</body>
+</html>
