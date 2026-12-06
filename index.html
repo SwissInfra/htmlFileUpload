@@ -238,6 +238,20 @@
           .map(f => ({ id: f.id, name: f.name || 'Dokument.pdf' }));
         updateUI();
       }
+
+      // Wiederherstellen nach einem Neuladen des iFrames: Wix lädt HTML-Elemente
+      // in einer Multistate-Box beim Statewechsel neu (z.B. buttonBack im
+      // Outdooranlass-Gesuch), dabei gehen existingFiles/filesData verloren. Die
+      // Seite hält den Stand und schickt ihn nach "ready" (siehe unten) zurück.
+      // Kein syncWithWix(), da die Seite diese Dateien bereits kennt.
+      if (data.action === 'restoreFiles') {
+        existingFiles = (Array.isArray(data.existingFiles) ? data.existingFiles : [])
+          .filter(f => f && f.id)
+          .map(f => ({ id: f.id, name: f.name || 'Dokument.pdf' }));
+        filesData = (Array.isArray(data.files) ? data.files : [])
+          .filter(f => f && f.name && f.payload);
+        updateUI();
+      }
     });
     // --- Validation Helper ---
     function isPdf(file) {
@@ -368,6 +382,13 @@
         dropZone.style.pointerEvents = 'auto';
       }
     }
+
+    // Nach jedem (Neu-)Laden melden, damit die Seite den Stand per restoreFiles
+    // zurückschicken kann (der Wrapper htmlFileUploadWrapper.html leitet die
+    // Meldung an Wix weiter und puffert die Antwort bis zum load-Event).
+    // Die Seiten-Handler ignorieren "ready" bzw. werten nur Nachrichten mit
+    // files aus (Deploy-Reihenfolge: zuerst Wix, dann dieses Widget).
+    window.parent.postMessage({ action: 'ready' }, '*');
   </script>
 </body>
 </html>
