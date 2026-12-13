@@ -56,6 +56,20 @@
       border-color: var(--primary);
       background: #eef7ff;
     }
+    /* Pflichtdokument fehlt (Nachricht showRequiredError von Wix): roter Rahmen um
+       das ganze Widget. Das Wix-HTML-Element selbst hat keine Style-Eigenschaft,
+       daher zeichnet das Widget den Rahmen selbst (wie htmlAddressEventplace.html). */
+    body.required-error::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      border: 2px solid #e02424;
+      border-radius: var(--radius);
+      pointer-events: none;
+      z-index: 10;
+    }
+    body.required-error .drop-zone { border-color: #e02424; }
+    body.required-error .hint-text { color: #e02424; }
     /* Verstecktes Input */
     #fileInput { display: none; }
     /* Button Style */
@@ -252,7 +266,20 @@
           .filter(f => f && f.name && f.payload);
         updateUI();
       }
+
+      // Pflichtdokument fehlt: roter Rahmen und Hinweis in der Ablagefläche.
+      // Gesendet von der Pflichtfeldprüfung der Seite (N-Outdooranlass-Gesuch.js,
+      // public/requestForm.js), nach einem Neuladen erneut nach "ready".
+      if (data.action === 'showRequiredError') setRequiredError(true);
+      if (data.action === 'clearRequiredError') setRequiredError(false);
     });
+    const HINT_DEFAULT = 'PDF hier ablegen (max. 15 MB)';
+    const HINT_REQUIRED = 'Pflichtdokument – bitte PDF hochladen';
+    function setRequiredError(on) {
+      document.body.classList.toggle('required-error', on);
+      const hint = dropZone.querySelector('.hint-text');
+      if (hint) hint.textContent = on ? HINT_REQUIRED : HINT_DEFAULT;
+    }
     // --- Validation Helper ---
     function isPdf(file) {
       return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
@@ -303,6 +330,9 @@
         );
         filesData = [...filesData, ...unique];
 
+        // Sobald eine Datei da ist, ist die Pflicht erfüllt: Markierung sofort weg
+        // (die Seite setzt ihren Stand beim Empfang von updateFiles ebenfalls zurück)
+        if (filesData.length > 0) setRequiredError(false);
         updateUI();
         syncWithWix();
       } catch (err) {
